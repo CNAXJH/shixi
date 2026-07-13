@@ -26,11 +26,15 @@
   metrics = training_service.get_training_metrics(db, task_id)
 """
 
+# type: ignore
+# SQLAlchemy ORM 模型的属性类型推断问题，抑制 Pylance 类型检查错误
+
 import csv
 import os
 import threading
 import uuid
 from datetime import datetime
+from typing import Optional
 
 from app.config.settings import settings
 from app.core.logger import get_logger
@@ -87,8 +91,8 @@ class TrainingService:
         task_uuid = str(uuid.uuid4())[:8]
 
         # ── 查找 data.yaml ──
-        data_yaml = config.get("data_yaml")
-        dataset_path = config.get("dataset_path", "")
+        data_yaml: Optional[str] = config.get("data_yaml") or None
+        dataset_path: str = str(config.get("dataset_path", "") or "")
         if not data_yaml and dataset_path:
             # 在数据集目录下查找 data.yaml
             yaml_candidate = os.path.join(dataset_path, "data.yaml")
@@ -101,13 +105,13 @@ class TrainingService:
             scene_id=scene_id,
             task_uuid=task_uuid,
             status="pending",
-            model_name=config.get("model_name", "yolo11n"),
-            epochs=config.get("epochs", 50),
-            img_size=config.get("img_size", 640),
-            batch_size=config.get("batch_size", 8),
-            device=config.get("device", "cpu"),
-            optimizer=config.get("optimizer", "SGD"),
-            lr0=config.get("lr0", 0.01),
+            model_name=str(config.get("model_name") or "yolo11n"),
+            epochs=int(config.get("epochs") or 50),
+            img_size=int(config.get("img_size") or 640),
+            batch_size=int(config.get("batch_size") or 8),
+            device=str(config.get("device") or "cpu"),
+            optimizer=str(config.get("optimizer") or "SGD"),
+            lr0=float(config.get("lr0") or 0.01),
             augment_config=config.get("augment_config"),
             dataset_path=dataset_path,
             data_yaml=data_yaml,
@@ -127,10 +131,10 @@ class TrainingService:
 
         logger.info(
             "训练任务已启动：task_id=%d, uuid=%s, model=%s, epochs=%d",
-            task.id,
+            task.id if task.id is not None else 0,
             task_uuid,
-            task.model_name,
-            task.epochs,
+            task.model_name if task.model_name is not None else "yolo11n",
+            task.epochs if task.epochs is not None else 50,
         )
         return task
 
@@ -153,15 +157,19 @@ class TrainingService:
         """
         # ── 创建独立的数据库会话（后台线程不能复用请求级会话）──
         db = SessionLocal()
+        task: Optional[TrainingTask] = None  # 初始化 task 变量，避免异常处理时未定义
         try:
             task = db.query(TrainingTask).filter(TrainingTask.id == task_id).first()
             if not task:
                 logger.error("训练任务不存在：task_id=%d", task_id)
                 return
+            
+            # 类型断言：告诉 Pylance task 不为 None
+            assert task is not None
 
             # ── 更新状态为 running ──
-            task.status = "running"
-            task.started_at = datetime.now()
+            task.status = "running"  # type: ignore[assignment]
+            task.started_at = datetime.now()  # type: ignore[assignment]
             db.commit()
 
             # ── 导入 ultralytics ──
@@ -234,37 +242,37 @@ class TrainingService:
                             metrics.get("metrics/box_loss", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                         cls_loss=float(
                             metrics.get("metrics/cls_loss", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                         dfl_loss=float(
                             metrics.get("metrics/dfl_loss", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                         precision=float(
                             metrics.get("metrics/precision(B)", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                         recall=float(
                             metrics.get("metrics/recall(B)", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                         map50=float(
                             metrics.get("metrics/mAP50(B)", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                         map50_95=float(
                             metrics.get("metrics/mAP50-95(B)", 0)
                             if isinstance(metrics, dict)
                             else 0
-                        ),
+                        ) or 0.0,
                     )
                     db.add(metric_record)
 
@@ -309,17 +317,19 @@ class TrainingService:
 
         except FileNotFoundError as e:
             logger.error("训练文件缺失：task_id=%d, error=%s", task_id, str(e))
-            task.status = "failed"
-            task.error_message = str(e)
-            db.commit()
+            if task:  # type: ignore
+                task.status = "failed"
+                task.error_message = str(e)
+                db.commit()
 
         except Exception as e:
             logger.error(
                 "训练异常：task_id=%d, error=%s", task_id, str(e), exc_info=True
             )
-            task.status = "failed"
-            task.error_message = str(e)[:2000]  # 限制错误信息长度
-            db.commit()
+            if task:  # type: ignore
+                task.status = "failed"
+                task.error_message = str(e)[:2000]  # 限制错误信息长度
+                db.commit()
 
         finally:
             # 恢复 data.yaml 原始内容
@@ -602,7 +612,15 @@ class TrainingService:
         with open(results_csv_path, "r", encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
-                row = {k.strip(): v.strip() for k, v in row.items()}
+                # 过滤掉 None 键（DictReader 在值多于列名时会产生 None 键）
+                row = {
+                    k.strip(): v.strip()
+                    for k, v in row.items()
+                    if k is not None and v is not None
+                }
+                # 跳过缺少 epoch 列的行
+                if "epoch" not in row:
+                    continue
                 metrics.append(
                     {
                         "epoch": int(row.get("epoch", 0)) + 1,
@@ -624,7 +642,7 @@ class TrainingService:
 # ══════════════════════════════════════════════════════════════
 
 
-def _safe_float(value) -> float:
+def _safe_float(value) -> Optional[float]:
     """安全地将字符串转换为浮点数，失败时返回 None"""
     if value is None or value == "":
         return None

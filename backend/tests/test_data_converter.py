@@ -7,6 +7,7 @@
   - LabelMe JSON → YOLO TXT
 """
 
+import json
 import os
 import tempfile
 from pathlib import Path

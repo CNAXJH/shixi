@@ -2,6 +2,7 @@
 pytest 全局 fixtures
 
 提供测试中常用的 fixtures：
+  - client: FastAPI 测试客户端（使用 SQLite 内存数据库）
   - tmp_dataset_dir: 临时数据集目录
   - sample_voc_xml: 示例 VOC XML 文件
   - sample_coco_json: 示例 COCO JSON 文件
@@ -13,8 +14,54 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.database.session import Base, get_db
+from app.entity import db_models  # 导入所有模型以创建表
+from main import app
+
+
+# 创建测试专用的 SQLite 内存数据库
+TEST_DATABASE_URL = "sqlite:///./test.db"
+test_engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+TestSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+
+
+def override_get_db():
+    """测试专用的数据库会话生成器"""
+    try:
+        db = TestSessionLocal()
+        yield db
+    finally:
+        db.close()
+
+
+# 覆盖 FastAPI 应用的 get_db 依赖
+app.dependency_overrides[get_db] = override_get_db
+
+
+@pytest.fixture(autouse=True)
+def setup_database():
+    """每个测试前创建表，测试后删除表"""
+    # 创建所有表
+    Base.metadata.create_all(bind=test_engine)
+    yield
+    # 删除所有表
+    Base.metadata.drop_all(bind=test_engine)
+
+
+@pytest.fixture
+def client():
+    """FastAPI 测试客户端"""
+    # Mock MinIO 初始化，避免测试时依赖外部服务
+    with patch('main.init_minio'):
+        with TestClient(app) as c:
+            yield c
 
 
 @pytest.fixture

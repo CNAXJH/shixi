@@ -10,6 +10,7 @@
 """
 
 from datetime import datetime
+from typing import Any, Dict, List, Optional
 
 from app.database.session import Base
 from sqlalchemy import (
@@ -26,7 +27,7 @@ from sqlalchemy import (
     Table,
     Text,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 # ══════════════════════════════════════════════════════════════
 # 一、用户与权限（RBAC）
@@ -302,56 +303,56 @@ class TrainingTask(Base):
 
     __tablename__ = "training_tasks"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=False, index=True, comment="操作用户"
     )
-    scene_id = Column(
+    scene_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("detection_scenes.id"),
         nullable=False,
         index=True,
         comment="关联场景",
     )
-    task_uuid = Column(
+    task_uuid: Mapped[str] = mapped_column(
         String(100), unique=True, nullable=False, index=True, comment="任务唯一标识"
     )
-    status = Column(
+    status: Mapped[str] = mapped_column(
         String(20),
         default="pending",
         comment="状态：pending/running/completed/failed/cancelled",
     )
 
     # 训练配置
-    model_name = Column(
+    model_name: Mapped[str] = mapped_column(
         String(50), default="yolov11n", comment="基础模型：yolov11n/s/m/l/x"
     )
-    epochs = Column(Integer, default=100, comment="训练轮数")
-    img_size = Column(Integer, default=640, comment="图像尺寸")
-    batch_size = Column(Integer, default=16, comment="批次大小")
-    device = Column(String(20), default="0", comment="训练设备：0/1/cpu")
-    optimizer = Column(String(20), default="SGD", comment="优化器：SGD/Adam/AdamW")
-    lr0 = Column(Float, default=0.01, comment="初始学习率")
-    augment_config = Column(JSON, nullable=True, comment="数据增强配置")
+    epochs: Mapped[int] = mapped_column(Integer, default=100, comment="训练轮数")
+    img_size: Mapped[int] = mapped_column(Integer, default=640, comment="图像尺寸")
+    batch_size: Mapped[int] = mapped_column(Integer, default=16, comment="批次大小")
+    device: Mapped[str] = mapped_column(String(20), default="0", comment="训练设备：0/1/cpu")
+    optimizer: Mapped[str] = mapped_column(String(20), default="SGD", comment="优化器：SGD/Adam/AdamW")
+    lr0: Mapped[float] = mapped_column(Float, default=0.01, comment="初始学习率")
+    augment_config: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True, comment="数据增强配置")
 
     # 训练进度
-    current_epoch = Column(Integer, default=0, comment="当前轮数")
-    progress = Column(Integer, default=0, comment="进度百分比 0~100")
+    current_epoch: Mapped[int] = mapped_column(Integer, default=0, comment="当前轮数")
+    progress: Mapped[int] = mapped_column(Integer, default=0, comment="进度百分比 0~100")
 
     # 数据集信息
-    dataset_path = Column(String(500), nullable=True, comment="数据集路径")
-    dataset_size = Column(Integer, nullable=True, comment="数据集图像数量")
-    data_yaml = Column(String(500), nullable=True, comment="data.yaml 路径")
+    dataset_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True, comment="数据集路径")
+    dataset_size: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, comment="数据集图像数量")
+    data_yaml: Mapped[Optional[str]] = mapped_column(String(500), nullable=True, comment="data.yaml 路径")
 
     # 错误信息
-    error_message = Column(Text, nullable=True, comment="失败错误信息")
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True, comment="失败错误信息")
 
-    created_at = Column(DateTime, default=datetime.now, comment="创建时间")
-    updated_at = Column(
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, comment="创建时间")
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.now, onupdate=datetime.now, comment="更新时间"
     )
-    started_at = Column(DateTime, nullable=True, comment="开始训练时间")
-    completed_at = Column(DateTime, nullable=True, comment="训练完成时间")
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="开始训练时间")
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, comment="训练完成时间")
 
     # 关联
     user = relationship("User", back_populates="training_tasks")
@@ -367,31 +368,31 @@ class TrainingMetric(Base):
 
     __tablename__ = "training_metrics"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    task_id = Column(
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("training_tasks.id"),
         nullable=False,
         index=True,
         comment="所属训练任务",
     )
-    epoch = Column(Integer, nullable=False, comment="当前轮数")
+    epoch: Mapped[int] = mapped_column(Integer, nullable=False, comment="当前轮数")
 
     # 损失值
-    box_loss = Column(Float, nullable=True, comment="边界框损失")
-    cls_loss = Column(Float, nullable=True, comment="分类损失")
-    dfl_loss = Column(Float, nullable=True, comment="DFL 损失")
+    box_loss: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="边界框损失")
+    cls_loss: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="分类损失")
+    dfl_loss: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="DFL 损失")
 
     # 评估指标
-    precision = Column(Float, nullable=True, comment="精确率")
-    recall = Column(Float, nullable=True, comment="召回率")
-    map50 = Column(Float, nullable=True, comment="mAP@0.50")
-    map50_95 = Column(Float, nullable=True, comment="mAP@0.50:0.95")
+    precision: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="精确率")
+    recall: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="召回率")
+    map50: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="mAP@0.50")
+    map50_95: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="mAP@0.50:0.95")
 
     # 学习率
-    lr = Column(Float, nullable=True, comment="当前学习率")
+    lr: Mapped[Optional[float]] = mapped_column(Float, nullable=True, comment="当前学习率")
 
-    created_at = Column(DateTime, default=datetime.now)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
 
     # 关联
     task = relationship("TrainingTask", back_populates="metrics")

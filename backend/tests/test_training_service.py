@@ -98,12 +98,17 @@ class TestTrainingService:
         mock_metric.lr = 0.01
 
         mock_db = MagicMock()
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_task
-        
-        # 模拟指标查询
-        mock_metric_query = MagicMock()
-        mock_metric_query.filter.return_value.order_by.return_value.first.return_value = mock_metric
-        mock_db.query.return_value = mock_metric_query
+
+        # 使用 side_effect 区分 TrainingTask 和 TrainingMetric 查询
+        def query_side_effect(model):
+            mock_q = MagicMock()
+            if model.__name__ == "TrainingTask":
+                mock_q.filter.return_value.first.return_value = mock_task
+            elif model.__name__ == "TrainingMetric":
+                mock_q.filter.return_value.order_by.return_value.first.return_value = mock_metric
+            return mock_q
+
+        mock_db.query.side_effect = query_side_effect
 
         result = TrainingService.get_training_status(mock_db, task_id=1)
 
@@ -226,17 +231,25 @@ class TestTrainingServiceIntegration:
         """测试完整的训练工作流程（使用 mock）"""
         mock_db = MagicMock()
         
-        # 模拟任务创建
+        # 模拟任务对象
         mock_task = MagicMock()
         mock_task.id = 1
         mock_task.task_uuid = "test-uuid-123"
         mock_task.status = "pending"
+        mock_task.model_name = "yolov11n"
+        mock_task.epochs = 5
+        mock_task.img_size = 640
+        mock_task.batch_size = 4
+        mock_task.device = "cpu"
+        mock_task.optimizer = "SGD"
+        mock_task.lr0 = 0.01
+        mock_task.augment_config = None
+        mock_task.dataset_path = ""
+        mock_task.data_yaml = "/tmp/data.yaml"
+
         mock_db.add.return_value = None
         mock_db.commit.return_value = None
         mock_db.refresh.return_value = None
-
-        # 模拟任务查询
-        mock_db.query.return_value.filter.return_value.first.return_value = mock_task
 
         # 创建训练配置
         config = {
@@ -247,8 +260,9 @@ class TestTrainingServiceIntegration:
             "data_yaml": "/tmp/data.yaml",
         }
 
-        # 由于实际训练需要 ultralytics，这里只测试任务创建逻辑
-        with patch('app.training.training_service.TrainingService._run_training'):
+        # Patch TrainingTask 构造函数，使其返回 mock_task
+        with patch('app.training.training_service.TrainingTask', return_value=mock_task), \
+             patch('app.training.training_service.TrainingService._run_training'):
             task = TrainingService.start_training(
                 db=mock_db,
                 user_id=1,
@@ -257,4 +271,5 @@ class TestTrainingServiceIntegration:
             )
 
             assert task is not None
+            assert task.id == 1
             assert task.status == "pending"
